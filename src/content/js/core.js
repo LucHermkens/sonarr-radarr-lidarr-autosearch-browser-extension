@@ -229,6 +229,22 @@ let sessionId,
                     fg: '#8e2222',
                     bg: '#eee'
                 }
+            }, {
+                id: 'seerr',
+                type: 'seerr',
+                name: 'Seerr',
+                domain: 'http://my.seerr-url.domain:5055',
+                enabled: false,
+                searchPath: '/search?query=',
+                searchInputSelector: '', // Seerr reads the term from the URL, there's nothing to prefill
+                menuText: 'Search Seerr',
+                apiKey: '',
+                autoPopAdvancedFromApi: true,
+                icon: {
+                    type: 'seerr',
+                    fg: '#c395fc',
+                    bg: '#4f65f5'
+                }
             }
         ],
         integrations: [
@@ -473,6 +489,19 @@ let sessionId,
                     value: 'v1/qualityprofile'
                 }
             ]
+        },
+        {
+            id: 'seerr',
+            endpoints: [
+                {
+                    key: 'Version',
+                    value: 'v1/status'
+                },
+                {
+                    key: 'Status',
+                    value: 'v1/status'
+                }
+            ]
         }
     ],
     versionConfig = [
@@ -500,7 +529,7 @@ let sessionId,
                     searchInputSelector: '.add-movies-search .x-movies-search'
                 },
                 {
-                    versionMatch: /^[3|4|5|6]/,
+                    versionMatch: /^[3-7]/,
                     searchPath: '/add/new/',
                     searchInputSelector: 'input[name="movieLookup"]'
                 }
@@ -535,8 +564,26 @@ let sessionId,
                     searchInputSelector: 'input[name="searchBox"]'
                 }
             ]
+        },
+        {
+            id: 'seerr',
+            configs: [
+                {
+                    versionMatch: /./,
+                    searchPath: '/search?query=',
+                    searchInputSelector: ''
+                }
+            ]
         }
     ];
+
+/**
+ * Whether an instance type needs an API key. 
+ * It's optional for Seerr: searching works without one, only the request status on the icon needs it.
+ * @param {string} siteType
+ * @returns {boolean}
+ */
+let requiresApiKey = (siteType) => siteType !== 'seerr';
 
 /**
  * Logs to console if the debug flag is set. 
@@ -756,16 +803,17 @@ async function resetSettings() {
 }
 
 /**
- * Get search path / selector configuration for a given site and version
- * @param {string} siteId 
+ * Get search path / selector configuration for a given site and version.
+ * Versions that aren't listed yet (new major releases) use the newest known configuration.
+ * @param {string} siteType 
  * @param {string} version 
  * @returns {VersionConfigItem}
  */
-let getVersionConfig = (siteType, version) =>
-    versionConfig
-        .find(v => v.id === siteType)
-        .configs
-            .find(c => c.versionMatch.test(version));
+let getVersionConfig = (siteType, version) => {
+    const configs = versionConfig.find(v => v.id === siteType).configs;
+
+    return configs.find(c => c.versionMatch.test(version)) || configs[configs.length - 1];
+};
 
 /**
  * Build a URL to call an API
@@ -781,15 +829,104 @@ let getApiUrl = (site, endpoint, useV3 = true) => {
 
     let url = new URL(`${site.domain.replace(/(.+)\/$/, '$1')}/api/${(useV3 ? 'v3/' : '')}${_endpoint.value}`);
 
-    // lidarr & readarr uses a different URL structure, so overwrite
-    if (site.type === 'lidarr' || site.type === 'readarr_ebook' || site.type === 'readarr_audiobook') {
+    // lidarr, readarr & seerr use a different URL structure, so overwrite
+    if (site.type === 'lidarr' || site.type === 'readarr_ebook' || site.type === 'readarr_audiobook' || site.type === 'seerr') {
         url = new URL(`${site.domain.replace(/(.+)\/$/, '$1')}/api/${_endpoint.value}`);
     }
 
-    url.searchParams.append('apikey', site.apiKey);
+    if (requiresApiKey(site.type)) {
+        url.searchParams.append('apikey', site.apiKey);
+    }
 
     return url;
 };
+
+/**
+ * Call the Seerr API using the API key
+ * @param {SiteSetting} site
+ * @param {string} path - path and query after /api/v1/
+ * @returns {Promise<Response>}
+ */
+let fetchSeerr = (site, path) =>
+    fetch(`${site.domain.replace(/\/+$/, '')}/api/v1/${path}`, { headers: { 'X-Api-Key': site.apiKey } });
+
+let getSeerrError = (status) => `HTTP ${status}${status === 401 || status === 403 ? ' (API key rejected)' : ''}`;
+
+/**
+ * Find the search result for a title. Returns null unless exactly one result fits, so a status is never shown for the wrong title.
+ * @param {Object[]} results - Seerr search results
+ * @param {string} term - id (imdb:tt..., tmdb:..., tvdb:...) or title that was searched for
+ * @param {string} siteType - sonarr for tv shows, radarr for movies
+ * @param {number|null} year - release year, required when searching by title
+ * @returns {Object|null}
+ */
+function findSeerrResult(results, term, siteType, year) {
+    const only = (list) => list.length === 1 ? list[0] : null;
+    const titles = results.filter(r => r.mediaType === 'movie' || r.mediaType === 'tv');
+
+    // unique across movies and tv shows
+    if (/^(imdb|tvdb):/i.test(term)) return only(titles);
+
+    const ofType = titles.filter(r => r.mediaType === (siteType === 'sonarr' ? 'tv' : 'movie'));
+
+    if (/^tmdb:/i.test(term)) return only(ofType);
+
+    if (!year) return null;
+
+    const normalise = (s) => String(s || '').normalize('NFKD').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
+    const yearsOff = (r) => Math.abs(parseInt(r.releaseDate || r.firstAirDate, 10) - year);
+    const sameTitle = ofType.filter(r => [r.title, r.name, r.originalTitle, r.originalName].some(t => t && normalise(t) === normalise(term)));
+
+    // release years can differ by one between sites
+    return only(sameTitle.filter(r => yearsOff(r) === 0)) || only(sameTitle.filter(r => yearsOff(r) <= 1));
+}
+
+/**
+ * Get the request status of a title in Seerr. Must be called from the background script: content 
+ * scripts can't make cross origin requests, and this keeps the API key away from the websites.
+ * @param {{siteId: string, term: string, siteType: string, year: number|null}} request
+ * @returns {Promise<{status?: string, is4k?: boolean, url?: string, error?: string}>} - no status if the title can't be determined
+ */
+async function getSeerrStatus(request) {
+    const settings = await getSettings();
+    const site = settings.sites.find(s => s.id === request.siteId && s.type === 'seerr' && s.enabled);
+
+    if (!site || !site.apiKey) {
+        return { error: 'no api key set for site' };
+    }
+
+    const statuses = { 2: 'pending', 3: 'processing', 4: 'partial', 5: 'available', 6: 'blocklisted' };
+    // some titles have the year appended, e.g. "Nosferatu (2024)"
+    const term = request.term.replace(/\s*\(\d{4}\)$/, '');
+    // Seerr rejects reserved characters that encodeURIComponent leaves as is
+    const query = encodeURIComponent(term).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+    try {
+        // titles are compared in english
+        const response = await fetchSeerr(site, `search?query=${query}&language=en`);
+
+        if (!response.ok) {
+            return { error: getSeerrError(response.status) };
+        }
+
+        const result = findSeerrResult((await response.json()).results || [], term, request.siteType, request.year);
+
+        if (!result) {
+            return {};
+        }
+
+        const media = result.mediaInfo || {};
+        const status = statuses[media.status];
+
+        return {
+            status: status || statuses[media.status4k] || 'none',
+            is4k: !status && !!statuses[media.status4k],
+            url: `${site.domain.replace(/\/+$/, '')}/${result.mediaType}/${result.id}`
+        };
+    } catch (e) {
+        return { error: e.message };
+    }
+}
 
 /**
  * Call an instance API
@@ -811,7 +948,7 @@ async function callApi(request) {
         };
     }
 
-    if (site.apiKey == null || site.apiKey === '') {
+    if (requiresApiKey(site.type) && (site.apiKey == null || site.apiKey === '')) {
         return {
             data: null,
             request: request,
@@ -828,7 +965,23 @@ async function callApi(request) {
     async function performCall(url) {
         try {
             const response = await fetch(url);
-            const data = await response.json();
+
+            if (!response.ok) {
+                return {
+                    data: null,
+                    request: request,
+                    success: false,
+                    status: response.status,
+                    error: `HTTP ${response.status}${response.status === 401 ? ' (API key rejected)' : ''}`
+                };
+            }
+
+            let data;
+            try {
+                data = await response.json();
+            } catch (e) {
+                throw new Error('the server did not return a JSON response');
+            }
 
             const apiResponse = {
                 data: data,
@@ -839,6 +992,19 @@ async function callApi(request) {
 
             switch (request.endpoint) {
                 case 'Version':
+                    if (!data || !data.version) {
+                        throw new Error('no version found in the response');
+                    }
+
+                    // Seerr's version endpoint is public, so check a configured key separately
+                    if (site.type === 'seerr' && site.apiKey) {
+                        const auth = await fetchSeerr(site, 'auth/me');
+
+                        if (!auth.ok) {
+                            throw new Error(getSeerrError(auth.status));
+                        }
+                    }
+
                     if (!site.autoPopAdvancedFromApi && request.source != 'ApiAutoPopEnabled') {
                         return apiResponse;
                     }
@@ -871,18 +1037,19 @@ async function callApi(request) {
 
 
     // try the explicit v3 api first
-    let url = getApiUrl(site, request.endpoint);
+    const url = getApiUrl(site, request.endpoint);
+    const response = await performCall(url);
 
-    let response = await performCall(url);
+    // try the api without v3
+    const fallbackUrl = getApiUrl(site, request.endpoint, false);
 
-    if (response.success) {
+    if (response.success || fallbackUrl.href === url.href) {
         return response;
     }
 
-    // try the api without v3
-    url = getApiUrl(site, request.endpoint, false);
+    const fallbackResponse = await performCall(fallbackUrl);
 
-    response = await performCall(url);
-
-    return response;
+    // If both failed report the v3 error, unless there is no v3 api. Otherwise the
+    // fallback's 404 on a current version would hide what actually went wrong.
+    return fallbackResponse.success || response.status === 404 ? fallbackResponse : response;
 }

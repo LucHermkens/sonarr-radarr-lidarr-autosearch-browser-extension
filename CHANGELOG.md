@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- Add Seerr as an instance type. Its icon is shown next to the Sonarr and Radarr icons and opens the Seerr search, also from the context menu.
+- With a Seerr API key the icon shows whether a title is requested or (partially) available, and opens the title instead of the search.
+- Add an icon on IMDb that opens the title in Letterboxd, and one on Letterboxd film and review pages that opens it in IMDb.
+
+### Fixed
+
+- Add Radarr v7 support to the API connection test ([#362](https://github.com/trossr32/sonarr-radarr-lidarr-autosearch-browser-extension/issues/362)). Unknown newer versions now use the newest known configuration instead of failing.
+- The API connection test now reports the actual error, such as a rejected API key, instead of "Unexpected end of JSON input".
+- Changing an instance's type now also updates its search path and search field selector.
+
 ## 3.2.0
 
 ### Added

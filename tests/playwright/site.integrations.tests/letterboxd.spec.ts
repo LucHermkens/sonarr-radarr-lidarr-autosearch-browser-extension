@@ -8,8 +8,9 @@ test('letterboxd movie has radarr icon', async ({ page }) => {
   // Wait for the extension to inject (reloads if the MV3 service worker missed it)
   await waitForServarrIcon(page);
 
-  await expect(page.locator(iconDataLocator)).toHaveCount(1);
-  await expect(page.locator(iconDataLocator)).toHaveAttribute('href', getExpectedRadarrUrl('imdb:tt0468569'), { ignoreCase: true });
+  await expect(page.locator(iconDataLocator)).toHaveCount(2);
+  await expect(page.locator(`${iconDataLocator}[title="Open in IMDb"]`)).toHaveAttribute('href', 'https://www.imdb.com/title/tt0468569');
+  await expect(page.locator(`${iconDataLocator}[title="Radarr"]`)).toHaveAttribute('href', getExpectedRadarrUrl('imdb:tt0468569'), { ignoreCase: true });
 });
 
 test('letterboxd movie has sonarr icon', async ({ page }) => {
@@ -18,6 +19,15 @@ test('letterboxd movie has sonarr icon', async ({ page }) => {
   // Wait for the extension to inject (reloads if the MV3 service worker missed it)
   await waitForServarrIcon(page);
 
+  await expect(page.locator(iconDataLocator)).toHaveCount(2);
+  await expect(page.locator(`${iconDataLocator}[title="Sonarr"]`)).toHaveAttribute('href', getExpectedSonarrUrl('imdb:tt7366338'), { ignoreCase: true });
+});
+
+test('letterboxd review has imdb icon', async ({ page }) => {
+  await page.goto('https://letterboxd.com/clairersc/film/dune-part-two/', { waitUntil: 'commit' });
+
+  await waitForServarrIcon(page);
+
   await expect(page.locator(iconDataLocator)).toHaveCount(1);
-  await expect(page.locator(iconDataLocator)).toHaveAttribute('href', getExpectedSonarrUrl('imdb:tt7366338'), { ignoreCase: true });
+  await expect(page.locator(iconDataLocator)).toHaveAttribute('href', 'https://www.imdb.com/title/tt15239678');
 });

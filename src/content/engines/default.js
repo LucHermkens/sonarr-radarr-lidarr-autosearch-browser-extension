@@ -1,5 +1,5 @@
 /**
- * @typedef {'sonarr'|'radarr'|'lidarr'|'readarr_ebook'|'readarr_audiobook'} ServarrSiteType A normalized Servarr target type.
+ * @typedef {'sonarr'|'radarr'|'lidarr'|'readarr_ebook'|'readarr_audiobook'|'letterboxd'|'imdb'} ServarrSiteType A normalized target type ('letterboxd' and 'imdb' are the cross links in content_script.js).
  */
 
 /**
@@ -17,6 +17,7 @@
  * @property {EngineSiteIcon} [icon] Colour/icon overrides for this instance.
  * @property {string} [domain] Base URL of the instance (e.g. "http://localhost:8989").
  * @property {string} [searchPath] Path appended to domain for search/add (e.g. "/add/new/").
+ * @property {boolean} [sameTab] Open the link in the current tab instead of a new one.
  */
 
 /**
@@ -39,6 +40,7 @@
  * @property {(document: Document, url: string) => boolean} [match] Optional custom matcher (DOM+URL). Overrides default matcher.
  * @property {string} containerSelector CSS selector for elements to receive icons (insertion container).
  * @property {(el: Element, doc: Document) => string} getSearch Function that returns the search string to send to Servarr (may include prefixes like "imdb:" or "tmdb:"). Return an empty string to skip injecting for that element.
+ * @property {(el: Element, doc: Document) => (number|null)} [getYear] Optional release year, used to find the exact title in Seerr when getSearch returns a title instead of an id.
  * @property {(document: Document, url: string, settings: any) => (ServarrSiteType|string|null)} [resolveSiteType] Optional dynamic resolver. If provided, it overrides {@link DefaultEngineConfig.siteType}. Return null to skip the engine on this page.
  * @property {(el: Element) => Element|null} [getInsertElOverride] Optional function to return a different element to insert into (instead of the matched container element).
  * @property {'prepend'|'append'|'before'|'after'} [insertWhere='prepend'] Where to place the icon relative to each container element.
@@ -68,6 +70,7 @@
  * @property {ServarrSiteType|string|null} siteType Computed site type for this page (or null to skip).
  * @property {Element[]} elements Container elements that can receive icons.
  * @property {(el: Element) => string} getSearch Returns the search text/ID for a given element.
+ * @property {(el: Element) => (number|null)} getYear Returns the release year for a given element, if known.
  * @property {(args: InsertArgs) => void} insert Performs the DOM insertion of the icon link.
  */
 
@@ -156,6 +159,7 @@
         var urlIncludes = cfg.urlIncludes || []; // use url matches if no matchOverride is provided
         var containerSelector = cfg.containerSelector || '';
         var getSearch = cfg.getSearch || function(){ return ''; };
+        var getYear = cfg.getYear || null;
         var getInsertElOverride = cfg.getInsertElOverride || null;
         /** @type {'prepend'|'append'|'before'|'after'} */
         var insertWhere = cfg.insertWhere || 'prepend';
@@ -234,6 +238,15 @@
                     },
 
                     /**
+                     * Get the release year for a specific element.
+                     * @param {Element} el
+                     * @returns {number|null}
+                     */
+                    getYear: function (el) {
+                        return (getYear && getYear(el, document)) || null;
+                    },
+
+                    /**
                      * Insert the Servarr icon link into the DOM for a given element.
                      * @param {InsertArgs} args
                      * @returns {void}
@@ -254,8 +267,10 @@
 
                         var a = document.createElement('a');
                         a.href = link;
-                        a.target = '_blank';
-                        a.rel = 'noopener';
+                        if (!site.sameTab) {
+                            a.target = '_blank';
+                            a.rel = 'noopener';
+                        }
                         a.title = (site.name || (typeof title === 'function' ? title(site.type, true) : String(site.type)));
                         a.setAttribute('data-servarr-icon', 'true');
                         a.setAttribute(`data-servarr-ext-${site.id}-completed`, 'true');

@@ -56,5 +56,25 @@
         }
     });
 
-    window.__servarrEngines.list.push(TV, Movie);
+    // Cross link to the same title on Letterboxd
+    var Letterboxd = DefaultEngine({
+        id: 'imdb',
+        key: 'imdb-letterboxd',
+        siteType: 'letterboxd',
+        containerSelector: 'h1',
+        getSearch: function (_el, doc) { return extractImdbId(doc).replace('imdb:', ''); },
+        iconStyle: 'width:35px; height:35px; display:inline-block; vertical-align:middle; margin:0 8px 0 0;',
+
+        match: function (document, url) {
+            if (url.indexOf('imdb.com') === -1) return false;
+
+            // Letterboxd has films and some mini series, but no regular series, episodes, games etc.
+            // e.g. "Breaking Bad (TV Series 2008-2013) ..." or "Chernobyl (TV Mini Series 2019) ..."
+            var ogTitle = document.querySelector('meta[property="og:title"]');
+
+            return !/\((TV Series|TV Episode|Podcast|Video Game|Music Video)/i.test((ogTitle && ogTitle.content) || '');
+        }
+    });
+
+    window.__servarrEngines.list.push(TV, Movie, Letterboxd);
 })();

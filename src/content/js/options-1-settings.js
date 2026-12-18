@@ -189,7 +189,8 @@ var initialiseBasicForm = function (settings) {
             .append(`<option value="radarr" ${site.type==='radarr'?'selected':''}>Radarr</option>`)
             .append(`<option value="lidarr" ${site.type==='lidarr'?'selected':''}>Lidarr</option>`)
             .append(`<option value="readarr_ebook" ${site.type==='readarr_ebook'?'selected':''}>Readarr (ebook)</option>`)
-            .append(`<option value="readarr_audiobook" ${site.type==='readarr_audiobook'?'selected':''}>Readarr (audiobook)</option>`);
+            .append(`<option value="readarr_audiobook" ${site.type==='readarr_audiobook'?'selected':''}>Readarr (audiobook)</option>`)
+            .append(`<option value="seerr" ${site.type==='seerr'?'selected':''}>Seerr</option>`);
 
         const $domainInput = $(
             `<input type="text" id="${site.id}Domain" placeholder="http://192.168.0.1:7357" data-site-id="${site.id}" class="w-full rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed" />`
@@ -657,6 +658,16 @@ async function setSettingsPropertiesFromForm() {
         
         if (prevType !== s.type) {
             s.menuText = `Search ${title(s.type, true)}`;
+
+            // Search path and selector belong to the type. Update the inputs too, they're read on the next save.
+            const typeDefaults = defaultSettings.sites.find(x => x.type === s.type);
+
+            if (typeDefaults) {
+                s.searchPath = typeDefaults.searchPath;
+                s.searchInputSelector = typeDefaults.searchInputSelector;
+                $sp.val(s.searchPath);
+                $si.val(s.searchInputSelector);
+            }
             
             if (!s.name || s.name.trim() === '' || s.name === title(prevType, true)) {
                 s.name = title(s.type, true);
@@ -741,10 +752,13 @@ function updateTestButtonState(siteId) {
     const enabled = $(`#toggle-${siteId}`).prop('checked');
     const domain = ($(`#${siteId}Domain`).val() || '').trim();
     const apiKey = ($(`#${siteId}ApiKey`).val() || '').trim();
-    const missing = !domain || !apiKey;
+    const needsApiKey = requiresApiKey($(`#${siteId}Type`).val());
+    const missing = !domain || (needsApiKey && !apiKey);
     const $test = $(`#${siteId}ApiKeyTest`);
     const shouldDisable = !enabled || missing;
-    const title = !enabled ? 'Enable this site to test' : (missing ? 'Enter domain and API key to test' : null);
+    const title = !enabled ? 'Enable this site to test' : (missing ? `Enter domain${needsApiKey ? ' and API key' : ''} to test` : null);
+
+    $(`#${siteId}ApiKey`).attr('placeholder', needsApiKey ? null : 'Optional, shows the request status on the icon');
 
     if ($test.length) { 
         $test
@@ -953,7 +967,7 @@ async function runInitialBackgroundProbe() {
     const settings = await getSettings();
 
     // Stagger requests slightly to avoid burst (50ms increments)
-    const enabledSites = settings.sites.filter(s => s.enabled && s.domain && s.apiKey);
+    const enabledSites = settings.sites.filter(s => s.enabled && s.domain && (s.apiKey || !requiresApiKey(s.type)));
 
     enabledSites.forEach((site, idx) => {
         updateStatusBadge(site.id, 'loading');

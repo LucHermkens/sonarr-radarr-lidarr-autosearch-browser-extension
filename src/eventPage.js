@@ -237,6 +237,8 @@ browser.runtime.onMessage.addListener(async (msg, sender) => {
     } else if (msg.type === 'icon') {
         const settings = await getSettings();
         await setIcon(settings);
+    } else if (msg.type === 'seerrStatus') {
+        return getSeerrStatus(msg);
     }
 });
 

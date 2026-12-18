@@ -157,7 +157,9 @@ function addCustomIconMarkup(injectedIconConfig, site, linkHref) {
     // Append one clickable icon for this specific site instance if not already present
     if (!$row.find(`.servarr-ext_anchor-${site.id}`).length) {
         const iconUrl = getIconAsDataUri(site.icon.type, site.icon.fg, site.icon.bg);
-        const $a = $(`<a href="${linkHref}" target="_blank" rel="noopener" class="servarr-ext_anchor-${site.id}" data-servarr-icon="true" title="Search ${site.name}"></a>`);
+        const target = site.sameTab ? '' : 'target="_blank" rel="noopener"';
+        const linkTitle = site.sameTab ? site.name : `Search ${site.name}`;
+        const $a = $(`<a href="${linkHref}" ${target} class="servarr-ext_anchor-${site.id}" data-servarr-icon="true" title="${linkTitle}"></a>`);
         $a.append(
             $(`<div class="servarr-ext_icon-image" style="background-image:url('${iconUrl}')"></div>`)
         );
@@ -314,6 +316,114 @@ function stopUrlChangeDetection() {
 }
 
 /**
+ * Fixed link targets for the IMDb <-> Letterboxd cross links. Shaped like a SiteSetting so the
+ * normal icon injection can be used, but not configurable and opened in the current tab.
+ * An engine targets one by using its type as siteType, with a bare IMDb id (tt...) as search term.
+ */
+const crossLinkSites = [
+    {
+        id: 'letterboxd',
+        type: 'letterboxd',
+        name: 'Open in Letterboxd',
+        domain: 'https://letterboxd.com',
+        enabled: true,
+        searchPath: '/imdb/',
+        sameTab: true,
+        icon: { type: 'letterboxd' }
+    }, {
+        id: 'imdb',
+        type: 'imdb',
+        name: 'Open in IMDb',
+        domain: 'https://www.imdb.com',
+        enabled: true,
+        searchPath: '/title/',
+        sameTab: true,
+        icon: { type: 'imdb' }
+    }
+];
+
+/**
+ * Get the enabled instances that should get an icon for the site type an engine detected.
+ * Seerr handles both tv shows and movies, so it's shown alongside Sonarr and Radarr.
+ * @param {Setting} settings
+ * @param {string} siteType - site type as detected by the engine
+ * @returns {SiteSetting[]}
+ */
+function getSitesForType(settings, siteType) {
+    const seerrApplies = siteType === 'sonarr' || siteType === 'radarr';
+
+    return (settings.sites || [])
+        .concat(crossLinkSites)
+        .filter(s => s && s.enabled && (s.type === siteType || (s.type === 'seerr' && seerrApplies)));
+}
+
+const seerrStatusLabels = {
+    none: 'not requested',
+    pending: 'requested, awaiting approval',
+    processing: 'requested, not available yet',
+    partial: 'partially available',
+    available: 'available',
+    blocklisted: 'blocklisted'
+};
+
+// Updates the status of each Seerr icon on the page
+let seerrStatusUpdaters = [];
+
+/**
+ * Show the request status on an injected Seerr icon, and link it to the title instead of the search page.
+ * @param {SiteSetting} site
+ * @param {{term: string, siteType: string, year: number|null}} title - what the icon searches for
+ */
+function addSeerrStatus(site, title) {
+    const link = document.querySelector(`a[data-servarr-ext-${site.id}-completed], a.servarr-ext_anchor-${site.id}`);
+
+    if (!link) return;
+
+    const update = async function () {
+        let result;
+
+        try {
+            result = await browser.runtime.sendMessage({ type: 'seerrStatus', siteId: site.id, ...title });
+        } catch (e) {
+            result = { error: e.message };
+        }
+
+        if (!result || result.error) {
+            log(['Failed to get the Seerr status', result && result.error], 'warn');
+            link.title = `${site.name}: status unavailable`;
+            return;
+        }
+
+        if (!result.status) {
+            link.title = `${site.name}: no exact match, opens the search`;
+            return;
+        }
+
+        const iconUrl = getSeerrStatusIconAsDataUri(site.icon, result.status);
+        const image = link.querySelector('image');
+
+        if (image) {
+            image.setAttribute('href', iconUrl);
+        } else {
+            link.querySelector('.servarr-ext_icon-image').style.backgroundImage = `url('${iconUrl}')`;
+        }
+
+        link.href = result.url;
+        link.title = `${site.name}: ${seerrStatusLabels[result.status]}${result.is4k ? ' (4K)' : ''}`;
+    };
+
+    seerrStatusUpdaters = seerrStatusUpdaters.filter(u => u.link.isConnected).concat({ link, update });
+    update();
+}
+
+// Requests are made in another tab, so get the status again when returning to this one
+document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+
+    seerrStatusUpdaters.filter(u => u.link.isConnected).forEach(u => u.update());
+});
+
+/**
  * Runs the active search engines.
  * @returns {Promise<void>}
  */
@@ -395,6 +505,11 @@ async function runEngines() {
                         }
                         
                         if (el.setAttribute) el.setAttribute(perSiteAttr, 'true');
+
+                        // not on pages listing many titles, that would be a request for each of them
+                        if (site.type === 'seerr' && site.apiKey && candidates.elements.length === 1) {
+                            addSeerrStatus(site, { term, siteType: candidates.siteType, year: candidates.getYear(el) });
+                        }
                     } catch (e) {
                         if (typeof log === 'function') log(['injection failed', e], 'error');
                     }
@@ -442,7 +557,7 @@ async function runEngines() {
             if (!candidates || !candidates.siteType || !candidates.elements || !candidates.getSearch || !candidates.insert) continue;
 
             // Enabled instances for this site type
-            const sites = (settings.sites || []).filter(s => s && s.enabled && s.type === candidates.siteType);
+            const sites = getSitesForType(settings, candidates.siteType);
             if (!sites.length) continue;
 
             if (engine.deferMs && engine.deferMs > 0) {

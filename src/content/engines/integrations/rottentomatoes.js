@@ -9,6 +9,18 @@
         return v.replace(/ \| Rotten Tomatoes/i, '').trim();
     }
 
+    // e.g. <script type="application/ld+json">{"@type":"Movie","dateCreated":"2024-03-01",...}</script>
+    function yearFromMetadata(doc){
+        var nodes = doc.querySelectorAll('script[type="application/ld+json"]');
+        for (var i = 0; i < nodes.length; i++) {
+            try {
+                var data = JSON.parse(nodes[i].textContent);
+                if (/^(Movie|TVSeries)$/.test(data['@type'])) return parseInt(data.dateCreated, 10) || null;
+            } catch (e) { /* not valid json, try the next */ }
+        }
+        return null;
+    }
+
     var Movies = Def({
         id: 'rottentomatoes',
         key: 'rottentomatoes-movies',
@@ -17,7 +29,8 @@
         containerSelector: '#hero-wrap [context="heading"]',
         insertWhere: 'prepend',
         iconStyle: 'width: 30px; margin: 0 10px 0 0;',
-        getSearch: function(_el, doc){ return titleFromOg(doc); }
+        getSearch: function(_el, doc){ return titleFromOg(doc); },
+        getYear: function(_el, doc){ return yearFromMetadata(doc); }
     });
 
     var TV = Def({
@@ -28,7 +41,8 @@
         containerSelector: '#hero-wrap [context="heading"]',
         insertWhere: 'prepend',
         iconStyle: 'width: 30px; margin: 0 10px 0 0;',
-        getSearch: function(_el, doc){ return titleFromOg(doc); }
+        getSearch: function(_el, doc){ return titleFromOg(doc); },
+        getYear: function(_el, doc){ return yearFromMetadata(doc); }
     });
 
     window.__servarrEngines.list.push(Movies, TV);
