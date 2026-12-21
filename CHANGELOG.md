@@ -8,7 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - Add Seerr as an instance type. Its icon is shown next to the Sonarr and Radarr icons and opens the Seerr search, also from the context menu.
 - With a Seerr API key the icon shows whether a title is requested or (partially) available, and opens the title instead of the search.
-- Add an icon on IMDb that opens the title in Letterboxd, and one on Letterboxd film and review pages that opens it in IMDb.
+- Add icons that open the same title on the other site between IMDb, Letterboxd and Rotten Tomatoes. Rotten Tomatoes has no ids to link with, so there the title and year are looked up when hovering or clicking the icon, falling back to the site's search page.
 
 ### Fixed
 

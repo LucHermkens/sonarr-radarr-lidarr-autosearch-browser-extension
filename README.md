@@ -20,7 +20,7 @@ This is an extension for Chromium browsers and Firefox that:
 
 3. Adds Servarr icons as direct search links on IMDb, TVDb, TMDb, Trakt, TVmaze, MusicBrainz, Letterboxd, TV Calendar, Rotten Tomatoes, metacritic, simkl, IPTorrents, last.fm, Allociné, SensCritique, Betaseries, Prime Video, Rate Your Music and MyAnimeList websites. If a Seerr instance is enabled its icon is shown next to the Sonarr and Radarr ones.
 
-4. Adds an icon on IMDb that opens the title in Letterboxd, and one on Letterboxd that opens it in IMDb.
+4. Adds icons on IMDb, Letterboxd and Rotten Tomatoes that open the same title on the other two sites.
 
 The extension can be disabled from the extension's popup and each context menu item can be disabled from the settings page.
 

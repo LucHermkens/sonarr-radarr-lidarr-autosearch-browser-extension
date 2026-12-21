@@ -852,6 +852,55 @@ let fetchSeerr = (site, path) =>
 
 let getSeerrError = (status) => `HTTP ${status}${status === 401 || status === 403 ? ' (API key rejected)' : ''}`;
 
+let onlyItem = (list) => list.length === 1 ? list[0] : null;
+
+/**
+ * Find a title in a list of search results from another site.
+ * Returns null unless exactly one result has the same title and year, so it's never the wrong title.
+ * @template {{titles: string[], year: number}} T
+ * @param {T[]} candidates
+ * @param {string} title
+ * @param {number|null} year
+ * @returns {T|null}
+ */
+function findTitle(candidates, title, year) {
+    if (!year) return null;
+
+    // some titles have the year appended, e.g. "Nosferatu (2024)"
+    const normalise = (s) => String(s || '').replace(/\s*\(\d{4}\)\s*$/, '')
+        .normalize('NFKD').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
+    const wanted = normalise(title);
+    const sameTitle = candidates.filter(c => wanted && c.titles.some(t => normalise(t) === wanted));
+
+    // release years can differ by one between sites
+    return onlyItem(sameTitle.filter(c => c.year === year)) || onlyItem(sameTitle.filter(c => Math.abs(c.year - year) <= 1));
+}
+
+// Searches used to link to the same title on another site
+const titleSearchUrls = {
+    rottentomatoes: 'https://www.rottentomatoes.com/search?search=',
+    imdb: 'https://v3.sg.media-imdb.com/suggestion/x/'
+};
+
+/**
+ * Search for a title on another site. Must be called from the background script, content scripts can't
+ * make cross origin requests. The result is parsed by the content script, as service workers have no DOMParser.
+ * @param {{target: string, title: string}} request - target is a key of titleSearchUrls
+ * @returns {Promise<{body?: string, error?: string}>}
+ */
+async function searchTitle(request) {
+    try {
+        const suffix = request.target === 'imdb' ? '.json' : '';
+        const response = await fetch(`${titleSearchUrls[request.target]}${encodeURIComponent(request.title)}${suffix}`, {
+            signal: AbortSignal.timeout(5000) // a click on the icon waits for this
+        });
+
+        return response.ok ? { body: await response.text() } : { error: `HTTP ${response.status}` };
+    } catch (e) {
+        return { error: e.message };
+    }
+}
+
 /**
  * Find the search result for a title. Returns null unless exactly one result fits, so a status is never shown for the wrong title.
  * @param {Object[]} results - Seerr search results
@@ -861,24 +910,22 @@ let getSeerrError = (status) => `HTTP ${status}${status === 401 || status === 40
  * @returns {Object|null}
  */
 function findSeerrResult(results, term, siteType, year) {
-    const only = (list) => list.length === 1 ? list[0] : null;
     const titles = results.filter(r => r.mediaType === 'movie' || r.mediaType === 'tv');
 
     // unique across movies and tv shows
-    if (/^(imdb|tvdb):/i.test(term)) return only(titles);
+    if (/^(imdb|tvdb):/i.test(term)) return onlyItem(titles);
 
     const ofType = titles.filter(r => r.mediaType === (siteType === 'sonarr' ? 'tv' : 'movie'));
 
-    if (/^tmdb:/i.test(term)) return only(ofType);
+    if (/^tmdb:/i.test(term)) return onlyItem(ofType);
 
-    if (!year) return null;
+    const match = findTitle(ofType.map(r => ({
+        titles: [r.title, r.name, r.originalTitle, r.originalName],
+        year: parseInt(r.releaseDate || r.firstAirDate, 10),
+        result: r
+    })), term, year);
 
-    const normalise = (s) => String(s || '').normalize('NFKD').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
-    const yearsOff = (r) => Math.abs(parseInt(r.releaseDate || r.firstAirDate, 10) - year);
-    const sameTitle = ofType.filter(r => [r.title, r.name, r.originalTitle, r.originalName].some(t => t && normalise(t) === normalise(term)));
-
-    // release years can differ by one between sites
-    return only(sameTitle.filter(r => yearsOff(r) === 0)) || only(sameTitle.filter(r => yearsOff(r) <= 1));
+    return match && match.result;
 }
 
 /**

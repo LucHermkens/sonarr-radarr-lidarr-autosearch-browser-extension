@@ -109,7 +109,28 @@
         getSearch: function (_el, doc) { return findImdbId(doc); }
     });
 
-    // Same for a member's review or diary entry (/<member>/film/<slug>/). These pages have no IMDb
+    // e.g. "Dune: Part Two (2024)"
+    function parseOgTitle(doc) {
+        var ogTitle = doc.querySelector('meta[property="og:title"]');
+        var m = ((ogTitle && ogTitle.content) || '').match(/^(.+) \((\d{4})\)/);
+        return m ? { title: m[1], year: parseInt(m[2], 10) } : { title: '', year: null };
+    }
+
+    // Cross link to the same title on Rotten Tomatoes
+    var RottenTomatoes = Def({
+        id: 'letterboxd',
+        key: 'letterboxd-rottentomatoes',
+        urlIncludes: ['letterboxd.com/film/'],
+        siteType: 'rottentomatoes',
+        containerSelector: '.details > h1',
+        insertWhere: 'prepend',
+        iconStyle: 'width: 25px; margin: 8px 10px 0 0; float: left;',
+        getSearch: function (_el, doc) { return parseOgTitle(doc).title; },
+        getYear: function (_el, doc) { return parseOgTitle(doc).year; },
+        getMediaType: function (_el, doc) { return doc.querySelector('a[href*="themoviedb.org/tv/"]') ? 'tv' : 'movie'; }
+    });
+
+    // IMDb link for a member's review or diary entry (/<member>/film/<slug>/). These pages have no IMDb
     // link, so it's read from the film page and the engines are run again once it's known.
     var reviewImdbId = null;
 
@@ -144,5 +165,5 @@
         getSearch: function () { return reviewImdbId; }
     });
 
-    window.__servarrEngines.list.push(TV, Movie, Imdb, ReviewImdb);
+    window.__servarrEngines.list.push(TV, Movie, Imdb, RottenTomatoes, ReviewImdb);
 })();

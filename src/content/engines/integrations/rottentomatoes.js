@@ -45,5 +45,28 @@
         getYear: function(_el, doc){ return yearFromMetadata(doc); }
     });
 
-    window.__servarrEngines.list.push(Movies, TV);
+    // Cross links to the same title on IMDb and Letterboxd
+    function crossLink(siteType, mediaType, url) {
+        return Def({
+            id: 'rottentomatoes',
+            key: 'rottentomatoes-' + mediaType + '-' + siteType,
+            urlIncludes: [url],
+            siteType: siteType,
+            containerSelector: '#hero-wrap [context="heading"]',
+            insertWhere: 'prepend',
+            iconStyle: 'width: 30px; margin: 0 10px 0 0;',
+            getSearch: function(_el, doc){ return titleFromOg(doc).replace(/\s*\(\d{4}\)$/, ''); },
+            getYear: function(_el, doc){ return yearFromMetadata(doc); },
+            getMediaType: function(){ return mediaType; }
+        });
+    }
+
+    window.__servarrEngines.list.push(
+        Movies,
+        TV,
+        crossLink('imdb-search', 'movie', 'rottentomatoes.com/m/'),
+        crossLink('imdb-search', 'tv', 'rottentomatoes.com/tv/'),
+        // Letterboxd has no regular series
+        crossLink('letterboxd-search', 'movie', 'rottentomatoes.com/m/')
+    );
 })();

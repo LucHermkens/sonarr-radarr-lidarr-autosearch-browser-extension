@@ -316,9 +316,10 @@ function stopUrlChangeDetection() {
 }
 
 /**
- * Fixed link targets for the IMDb <-> Letterboxd cross links. Shaped like a SiteSetting so the
- * normal icon injection can be used, but not configurable and opened in the current tab.
- * An engine targets one by using its type as siteType, with a bare IMDb id (tt...) as search term.
+ * Fixed link targets for the cross links between IMDb, Letterboxd and Rotten Tomatoes. Shaped like a
+ * SiteSetting so the normal icon injection can be used, but not configurable and opened in the current tab.
+ * An engine targets one by using its type as siteType. The search term is a bare IMDb id (tt...), or a 
+ * title for the ones with a lookup. Those link to a search page until addTitleLookup finds the exact title.
  */
 const crossLinkSites = [
     {
@@ -339,8 +340,119 @@ const crossLinkSites = [
         searchPath: '/title/',
         sameTab: true,
         icon: { type: 'imdb' }
+    }, {
+        id: 'rottentomatoes',
+        type: 'rottentomatoes',
+        name: 'Open in Rotten Tomatoes',
+        domain: 'https://www.rottentomatoes.com',
+        enabled: true,
+        searchPath: '/search?search=',
+        sameTab: true,
+        icon: { type: 'rottentomatoes' },
+        lookup: { target: 'rottentomatoes', getUrl: match => match.url }
+    }, {
+        id: 'letterboxd-search',
+        type: 'letterboxd-search',
+        name: 'Open in Letterboxd',
+        domain: 'https://letterboxd.com',
+        enabled: true,
+        searchPath: '/search/films/',
+        sameTab: true,
+        icon: { type: 'letterboxd' },
+        lookup: { target: 'imdb', getUrl: match => `https://letterboxd.com/imdb/${match.id}` }
+    }, {
+        id: 'imdb-search',
+        type: 'imdb-search',
+        name: 'Open in IMDb',
+        domain: 'https://www.imdb.com',
+        enabled: true,
+        searchPath: '/find/?s=tt&q=',
+        sameTab: true,
+        icon: { type: 'imdb' },
+        lookup: { target: 'imdb', getUrl: match => `https://www.imdb.com/title/${match.id}/` }
     }
 ];
+
+/**
+ * Parse the response of a title search into candidates for findTitle.
+ * @param {string} target - rottentomatoes or imdb
+ * @param {string} body
+ * @param {string} mediaType - tv or movie
+ * @returns {{titles: string[], year: number, url?: string, id?: string}[]}
+ */
+function parseTitleSearch(target, body, mediaType) {
+    if (target === 'imdb') {
+        const types = mediaType === 'tv' ? ['tvSeries', 'tvMiniSeries'] : ['movie', 'tvMovie', 'tvSpecial', 'video'];
+
+        return (JSON.parse(body).d || [])
+            .filter(r => types.includes(r.qid))
+            .map(r => ({ titles: [r.l], year: r.y, id: r.id }));
+    }
+
+    const rows = new DOMParser().parseFromString(body, 'text/html')
+        .querySelectorAll(`search-page-result[type="${mediaType === 'tv' ? 'tvSeries' : 'movie'}"] search-page-media-row`);
+
+    // the year attributes have a dash for movies but not for tv shows
+    const getYear = (row) => ['release-year', 'releaseyear', 'start-year', 'startyear']
+        .map(name => parseInt(row.getAttribute(name), 10))
+        .find(year => year);
+
+    return Array.from(rows)
+        .map(row => ({ row, link: row.querySelector('a[slot="title"]') }))
+        .filter(r => r.link && r.link.href.startsWith('https://www.rottentomatoes.com/'))
+        .map(r => ({ titles: [r.link.textContent.trim()], year: getYear(r.row), url: r.link.href }));
+}
+
+/**
+ * Make a cross link go to the exact title instead of the search page. The title is looked up when the 
+ * icon is hovered or clicked, so other sites don't get a request for every page that's visited.
+ * @param {SiteSetting} site - one of crossLinkSites with a lookup
+ * @param {{title: string, year: number|null, mediaType: string}} media
+ */
+function addTitleLookup(site, media) {
+    const link = getInjectedLink(site);
+
+    if (!link) return;
+
+    let lookup = null;
+
+    const findUrl = async function () {
+        try {
+            const result = await browser.runtime.sendMessage({ type: 'searchTitle', target: site.lookup.target, title: media.title });
+            if (!result || result.error) throw new Error(result ? result.error : 'no response');
+
+            const match = findTitle(parseTitleSearch(site.lookup.target, result.body, media.mediaType), media.title, media.year);
+            if (match) link.href = site.lookup.getUrl(match);
+        } catch (e) {
+            log([`Title lookup for "${site.name}" failed, using the search page`, e], 'warn');
+        }
+    };
+
+    const start = function () {
+        lookup = lookup || findUrl();
+        return lookup;
+    };
+
+    link.addEventListener('mouseenter', start);
+
+    link.addEventListener('click', async function (e) {
+        // leave opening in a new tab or window to the browser
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+
+        e.preventDefault();
+        await start();
+        window.location.href = link.href;
+    });
+}
+
+/**
+ * Get the icon link that was injected for a site.
+ * @param {SiteSetting} site
+ * @returns {HTMLAnchorElement|null}
+ */
+function getInjectedLink(site) {
+    return document.querySelector(`a[data-servarr-ext-${site.id}-completed], a.servarr-ext_anchor-${site.id}`);
+}
 
 /**
  * Get the enabled instances that should get an icon for the site type an engine detected.
@@ -375,7 +487,7 @@ let seerrStatusUpdaters = [];
  * @param {{term: string, siteType: string, year: number|null}} title - what the icon searches for
  */
 function addSeerrStatus(site, title) {
-    const link = document.querySelector(`a[data-servarr-ext-${site.id}-completed], a.servarr-ext_anchor-${site.id}`);
+    const link = getInjectedLink(site);
 
     if (!link) return;
 
@@ -509,6 +621,10 @@ async function runEngines() {
                         // not on pages listing many titles, that would be a request for each of them
                         if (site.type === 'seerr' && site.apiKey && candidates.elements.length === 1) {
                             addSeerrStatus(site, { term, siteType: candidates.siteType, year: candidates.getYear(el) });
+                        }
+
+                        if (site.lookup) {
+                            addTitleLookup(site, { title: term, year: candidates.getYear(el), mediaType: candidates.getMediaType(el) });
                         }
                     } catch (e) {
                         if (typeof log === 'function') log(['injection failed', e], 'error');

@@ -1,5 +1,5 @@
 /**
- * @typedef {'sonarr'|'radarr'|'lidarr'|'readarr_ebook'|'readarr_audiobook'|'letterboxd'|'imdb'} ServarrSiteType A normalized target type ('letterboxd' and 'imdb' are the cross links in content_script.js).
+ * @typedef {'sonarr'|'radarr'|'lidarr'|'readarr_ebook'|'readarr_audiobook'} ServarrSiteType A normalized target type. Can also be the type of one of the crossLinkSites in content_script.js.
  */
 
 /**
@@ -40,7 +40,8 @@
  * @property {(document: Document, url: string) => boolean} [match] Optional custom matcher (DOM+URL). Overrides default matcher.
  * @property {string} containerSelector CSS selector for elements to receive icons (insertion container).
  * @property {(el: Element, doc: Document) => string} getSearch Function that returns the search string to send to Servarr (may include prefixes like "imdb:" or "tmdb:"). Return an empty string to skip injecting for that element.
- * @property {(el: Element, doc: Document) => (number|null)} [getYear] Optional release year, used to find the exact title in Seerr when getSearch returns a title instead of an id.
+ * @property {(el: Element, doc: Document) => (number|null)} [getYear] Optional release year, used to find the exact title in Seerr or on another site when getSearch returns a title instead of an id.
+ * @property {(el: Element, doc: Document) => ('tv'|'movie')} [getMediaType] Kind of title, only needed for cross links that look up a title.
  * @property {(document: Document, url: string, settings: any) => (ServarrSiteType|string|null)} [resolveSiteType] Optional dynamic resolver. If provided, it overrides {@link DefaultEngineConfig.siteType}. Return null to skip the engine on this page.
  * @property {(el: Element) => Element|null} [getInsertElOverride] Optional function to return a different element to insert into (instead of the matched container element).
  * @property {'prepend'|'append'|'before'|'after'} [insertWhere='prepend'] Where to place the icon relative to each container element.
@@ -71,6 +72,7 @@
  * @property {Element[]} elements Container elements that can receive icons.
  * @property {(el: Element) => string} getSearch Returns the search text/ID for a given element.
  * @property {(el: Element) => (number|null)} getYear Returns the release year for a given element, if known.
+ * @property {(el: Element) => ('tv'|'movie'|null)} getMediaType Returns the kind of title for a given element, if known.
  * @property {(args: InsertArgs) => void} insert Performs the DOM insertion of the icon link.
  */
 
@@ -160,6 +162,7 @@
         var containerSelector = cfg.containerSelector || '';
         var getSearch = cfg.getSearch || function(){ return ''; };
         var getYear = cfg.getYear || null;
+        var getMediaType = cfg.getMediaType || null;
         var getInsertElOverride = cfg.getInsertElOverride || null;
         /** @type {'prepend'|'append'|'before'|'after'} */
         var insertWhere = cfg.insertWhere || 'prepend';
@@ -244,6 +247,15 @@
                      */
                     getYear: function (el) {
                         return (getYear && getYear(el, document)) || null;
+                    },
+
+                    /**
+                     * Get the kind of title for a specific element.
+                     * @param {Element} el
+                     * @returns {'tv'|'movie'|null}
+                     */
+                    getMediaType: function (el) {
+                        return (getMediaType && getMediaType(el, document)) || null;
                     },
 
                     /**

@@ -1,5 +1,11 @@
 const svgIcons = [
     {
+        type: 'rottentomatoes',
+        fg: '#fa320a',
+        bg: '#0ac855',
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="[fg]" d="M24 12C10 8 3 17 3 27c0 11 9 18 21 18s21-7 21-18c0-10-7-19-21-15z"/><path fill="[bg]" d="M22 11C20 7 18 5 15 3l5-1c2 2 4 4 5 7 3-3 7-4 12-3-2 1-4 3-5 5 4 0 7 2 9 5-5-2-9-2-12 0-1 2-3 4-5 5 0-3-1-5-3-6-4 0-7 1-10 4 0-5 4-8 11-8z"/></svg>'
+    },
+    {
         type: 'seerr',
         fg: '#c395fc',
         bg: '#4f65f5',
